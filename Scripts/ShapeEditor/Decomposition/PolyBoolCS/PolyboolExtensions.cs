@@ -83,13 +83,32 @@ namespace AeternumGames.ShapeEditor
         // test if r1 is inside r2
         private static bool regionInsideRegion(Region r1, Region r2)
         {
-            // we're guaranteed no lines intersect (because the polygon is clean), but a vertex
-            // could be on the edge -- so we just average pt[0] and pt[1] to produce a point on the
-            // edge of the first line, which cannot be on an edge
-            return Epsilon.pointInsideRegion(new Point(
-                (r1[0].x + r1[1].x) * 0.5,
-                (r1[0].y + r1[1].y) * 0.5
-            ), r2);
+            // A midpoint can coincide with a junction on the other region.
+            // Use the first sample that is strictly off its boundary.
+            for (int i = 0; i < r1.Count; i++)
+            {
+                var a = r1[i];
+                var b = r1[(i + 1) % r1.Count];
+                var midpoint = new Point((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+                if (!IsOnRegionBoundary(midpoint, r2))
+                    return Epsilon.pointInsideRegion(midpoint, r2);
+            }
+
+            return false;
+        }
+
+        private static bool IsOnRegionBoundary(Point point, Region region)
+        {
+            for (int i = 0; i < region.Count; i++)
+            {
+                var start = region[i];
+                var end = region[(i + 1) % region.Count];
+                if (Epsilon.pointsSame(point, start)
+                    || (Epsilon.pointsCollinear(start, point, end) && Epsilon.pointBetween(point, start, end)))
+                    return true;
+            }
+
+            return false;
         }
 
         // calculate inside hierarchy
