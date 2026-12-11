@@ -25,6 +25,59 @@ namespace AeternumGames.ShapeEditor.PolyBoolCS
 
         #endregion Fields
 
+        // A closed walk can pass through a junction more than once.
+        // Collinear cleanup can place one visit inside a simplified edge.
+        private void AddRegions(PointList chain)
+        {
+            var pending = new Stack<PointList>();
+            pending.Push(chain);
+            while (pending.Count > 0)
+            {
+                var ring = pending.Pop();
+                if (TrySplitRegion(ring, out var first, out var second))
+                {
+                    pending.Push(second);
+                    pending.Push(first);
+                }
+                else if (ring.Count >= 3)
+                {
+                    regions.Add(ring);
+                }
+            }
+        }
+
+        private static bool TrySplitRegion(PointList ring, out PointList first, out PointList second)
+        {
+            int count = ring.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var point = ring[i];
+                for (int step = 2; step < count - 1; step++)
+                {
+                    var edgeStart = ring[(i + step) % count];
+                    var edgeEnd = ring[(i + step + 1) % count];
+                    bool repeated = Epsilon.pointsSame(point, edgeStart);
+                    if (!repeated && !(Epsilon.pointsCollinear(edgeStart, point, edgeEnd)
+                        && Epsilon.pointBetween(point, edgeStart, edgeEnd)))
+                        continue;
+
+                    first = new PointList();
+                    second = new PointList { point };
+                    for (int k = 0; k < step; k++)
+                        first.Add(ring[(i + k) % count]);
+                    if (!repeated)
+                        first.Add(edgeStart);
+                    for (int k = step + 1; k < count; k++)
+                        second.Add(ring[(i + k) % count]);
+                    return true;
+                }
+            }
+
+            first = null;
+            second = null;
+            return false;
+        }
+
         #region Public functions
 
         public List<PointList> chain(SegmentList segments, BuildLog buildLog = null)
@@ -178,7 +231,7 @@ namespace AeternumGames.ShapeEditor.PolyBoolCS
                             buildLog.chainClose(first_match.index);
 
                         // we have a closed chain!
-                        regions.Add(chain);
+                        AddRegions(chain);
                         continue;
                     }
 
