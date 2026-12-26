@@ -140,6 +140,26 @@ namespace AeternumGames.ShapeEditor
             return result;
         }
 
+        /// <summary>
+        /// Creates a brush from the polygon mesh using the half-edge mesh builder (no plane
+        /// intersection) and parents it below the specified transform.
+        /// </summary>
+        private void CreateBrush(Transform parent, PolygonMesh polygonMesh)
+        {
+            // the materials are looked up by the material index of each polygon.
+            Material[] polygonMaterials = null;
+            if (materials != null && materials.Length > 0)
+            {
+                var indices = new int[materials.Length];
+                for (int i = 0; i < indices.Length; i++) indices[i] = i;
+                polygonMaterials = GetMaterials(indices);
+            }
+
+            var brush = ExternalRealtimeCSG.CreateBrushFromPolygonMesh(parent, "Shape Editor Brush", polygonMesh, polygonMaterials, polygonMesh.booleanOperator);
+            if (brush != null)
+                brush.transform.SetParent(parent, false);
+        }
+
         private void OnDrawGizmosSelected()
         {
             if (targetMode == RealtimeCSGTargetMode.SplineExtrude)

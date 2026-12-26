@@ -467,6 +467,12 @@ namespace AeternumGames.ShapeEditor
             if (count != 4)
                 return false;
 
+            // when the first three vertices are collinear (e.g. a side face scaled down to a
+            // line) there is no plane to calculate, but four vertices of which three are
+            // collinear are always planar so there is nothing to split.
+            if (Vector3.Cross(this[1].position - this[0].position, this[2].position - this[0].position).sqrMagnitude < MathEx.EPSILON_5 * MathEx.EPSILON_5)
+                return false;
+
             var plane = new Plane(this[0].position, this[1].position, this[2].position);
             Debug.Assert(plane.normal != Vector3.zero, "Attempted to calculate the plane of a 3D polygon but got a zero normal.");
 
