@@ -178,7 +178,7 @@ namespace AeternumGames.ShapeEditor.PolyBoolCS
                             buildLog.chainClose(first_match.index);
 
                         // we have a closed chain!
-                        regions.Add(chain);
+                        addSimpleRegions(chain);
                         continue;
                     }
 
@@ -273,6 +273,50 @@ namespace AeternumGames.ShapeEditor.PolyBoolCS
         #endregion Public functions
 
         #region Private utility functions
+
+        // A closed chain can touch itself at a repeated vertex, or at a vertex
+        // removed from the opposite edge by collinear simplification.
+        private void addSimpleRegions(PointList chain)
+        {
+            var pending = new Stack<PointList>();
+            pending.Push(chain);
+            while (pending.Count > 0)
+            {
+                var ring = pending.Pop();
+                bool split = false;
+                for (int i = 0; i < ring.Count && !split; i++)
+                {
+                    var p = ring[i];
+                    for (int distance = 2; distance <= ring.Count - 2; distance++)
+                    {
+                        var a = ring[(i + distance) % ring.Count];
+                        var b = ring[(i + distance + 1) % ring.Count];
+                        bool repeated = Epsilon.pointsSame(p, a);
+                        if (!repeated && !(Epsilon.pointsCollinear(a, p, b) &&
+                                           Epsilon.pointBetween(p, a, b)))
+                            continue;
+
+                        // Each child closes implicitly at p. Never duplicate p
+                        // within a child, even when it already existed at a.
+                        var left = new PointList();
+                        var right = new PointList { p };
+                        for (int k = 0; k < ring.Count; k++)
+                        {
+                            var v = ring[(i + k) % ring.Count];
+                            if (k < distance || (k == distance && !repeated))
+                                left.Add(v);
+                            else if (k > distance)
+                                right.Add(v);
+                        }
+                        if (right.Count >= 3) pending.Push(right);
+                        if (left.Count >= 3) pending.Push(left);
+                        split = true;
+                        break;
+                    }
+                }
+                if (!split && ring.Count >= 3) regions.Add(ring);
+            }
+        }
 
         private void reverseChain(int index)
         {
