@@ -110,7 +110,7 @@ namespace AeternumGames.ShapeEditor
             return parent;
         }
 
-        private Material[] GetMaterials(int[] materialIndices)
+        private Material[] GetMaterials(PolygonMesh mesh)
         {
             // if there are no materials in the inspector then return null so that realtimecsg uses
             // the fallback texture. this will also happen when a new shape has just been generated.
@@ -124,11 +124,11 @@ namespace AeternumGames.ShapeEditor
                 fallback = ShapeEditorResources.Instance.shapeEditorDefaultMaterial;
 
             // assign materials by the material indices.
-            var result = new Material[materialIndices.Length];
-            for (int i = 0; i < materialIndices.Length; i++)
+            var result = new Material[mesh.Count];
+            for (int i = 0; i < mesh.Count; i++)
             {
                 // find the material index in the list of materials.
-                var materialIndex = materialIndices[i];
+                var materialIndex = mesh[i].material;
                 if (materialIndex < materials.Length)
                     result[i] = materials[materialIndex];
 
@@ -145,7 +145,7 @@ namespace AeternumGames.ShapeEditor
             if (targetMode == RealtimeCSGTargetMode.SplineExtrude)
             {
                 // make sure we have enough points to visualize a spline.
-                var splinePoints = GetChildPointsAndDrawGizmos(out var hash);
+                var splinePoints = GetSplinePoints(true, out var hash);
                 if (splinePoints.Length < 3) return;
 
                 var spline = new MathEx.Spline3(splinePoints);
@@ -178,19 +178,26 @@ namespace AeternumGames.ShapeEditor
             }
         }
 
-        /// <summary>For use in editor only!</summary>
-        private Vector3[] GetChildPointsAndDrawGizmos(out int hash)
+        // Rebuilding adds a Brushes child. Do not use that output as the next spline's endpoint.
+        private Vector3[] GetSplinePoints(bool drawGizmos, out int hash)
         {
-            hash = 0;
+            var brushes = transform.Find("Brushes");
             int childCount = transform.childCount;
-            Vector3[] points = new Vector3[childCount];
+            var points = new Vector3[childCount - (brushes == null ? 0 : 1)];
+            hash = 0;
+            int index = 0;
             for (int i = 0; i < childCount; i++)
             {
                 var child = transform.GetChild(i);
-                unchecked { hash += child.localPosition.GetHashCode(); }
-                points[i] = child.position;
-                Gizmos.color = (i % 2 == 0) ? Color.white : Color.red;
-                Gizmos.DrawCube(points[i], Vector3.one * 0.05f);
+                if (child == brushes) continue;
+                points[index] = drawGizmos ? child.position : child.localPosition;
+                if (drawGizmos)
+                {
+                    unchecked { hash = hash * 31 + child.localPosition.GetHashCode(); }
+                    Gizmos.color = (index % 2 == 0) ? Color.white : Color.red;
+                    Gizmos.DrawCube(points[index], Vector3.one * 0.05f);
+                }
+                index++;
             }
             return points;
         }
