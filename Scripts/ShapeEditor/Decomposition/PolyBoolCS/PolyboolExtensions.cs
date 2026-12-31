@@ -39,15 +39,15 @@ namespace AeternumGames.ShapeEditor
 
         public static List<Polygon> ToPolygons(this PolyboolPolygon poly, PolyBool polyBool)
         {
-            // make sure out polygon is clean
-            poly = polyBool.polygon(polyBool.segments(poly));
+            var segments = polyBool.segments(poly);
+            var regions = SeparateContacts(segments) ?? polyBool.polygon(segments).regions;
 
             var roots = newNode(null);
 
             // add all regions to the root
-            for (var i = 0; i < poly.regions.Count; i++)
+            for (var i = 0; i < regions.Count; i++)
             {
-                var region = poly.regions[i];
+                var region = regions[i];
                 if (region.Count < 3) // regions must have at least 3 points (sanity check)
                     continue;
                 addChild(roots, region);
@@ -78,6 +78,96 @@ namespace AeternumGames.ShapeEditor
             }
 
             return sePolys;
+        }
+
+        // At a point contact the ordinary chainer can join two interiors, then
+        // remove the junction as collinear. Use the split segments while we have them.
+        private static List<Region> SeparateContacts(SegmentList segments)
+        {
+            if (segments.inverted) return null;
+            // Match at the precision of Vertex, without rounding to a fixed grid.
+            (float, float) Key(Point p) => ((float)p.x, (float)p.y);
+
+            // Avoid the adjacency lists for ordinary contours.
+            var seen = new HashSet<(float, float)>();
+            foreach (var segment in segments)
+                if (!seen.Add(Key(segment.myFill.above ? segment.start : segment.end))) break;
+            if (seen.Count == segments.Count) return null;
+
+            var outgoing = new Dictionary<(float, float), List<int>>();
+            var starts = new Point[segments.Count];
+            var ends = new Point[segments.Count];
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var s = segments[i];
+                if (!s.myFill.below.HasValue || s.myFill.above == s.myFill.below)
+                    return null;
+
+                // Orient all edges with the filled side on the left.
+                starts[i] = s.myFill.above ? s.start : s.end;
+                ends[i] = s.myFill.above ? s.end : s.start;
+                var key = Key(starts[i]);
+                if (key.Equals(Key(ends[i]))) return null;
+                if (!outgoing.TryGetValue(key, out var edges))
+                    outgoing.Add(key, edges = new List<int>(1));
+                edges.Add(i);
+            }
+
+            var result = new List<Region>();
+            var visited = new bool[segments.Count];
+            var path = new Region();
+            var index = new Dictionary<(float, float), int>();
+            for (int first = 0; first < segments.Count; first++)
+            {
+                if (visited[first]) continue;
+                int edge = first;
+                do
+                {
+                    if (visited[edge]) return null; // Inconsistent fill: use the original chainer.
+                    visited[edge] = true;
+                    index.Add(Key(starts[edge]), path.Count);
+                    path.Add(starts[edge]);
+                    var joint = Key(ends[edge]);
+
+                    // A touching hole can return to a vertex before the walk closes.
+                    if (index.TryGetValue(joint, out int from))
+                    {
+                        var loop = new Region(path.Count - from);
+                        for (int j = from; j < path.Count; j++)
+                        {
+                            index.Remove(Key(path[j]));
+                            loop.Add(path[j]);
+                        }
+                        path.RemoveRange(from, loop.Count);
+                        if (loop.Count >= 3) result.Add(loop);
+                    }
+                    if (!outgoing.TryGetValue(joint, out var choices)) return null;
+                    edge = choices.Count == 1 ? choices[0] :
+                        NextBoundary(starts[edge], ends[edge], choices, ends);
+                }
+                while (edge != first);
+                if (path.Count != 0) return null;
+            }
+            return result;
+        }
+
+        // First ray clockwise from the reversed incoming edge bounds the same filled sector.
+        private static int NextBoundary(Point previous, Point joint, List<int> choices, Point[] ends)
+        {
+            double back = System.Math.Atan2(previous.y - joint.y, previous.x - joint.x);
+            double best = double.PositiveInfinity;
+            int next = choices[0];
+            foreach (var i in choices)
+            {
+                double turn = back - System.Math.Atan2(ends[i].y - joint.y, ends[i].x - joint.x);
+                if (turn < 0) turn += 2 * System.Math.PI;
+                if (turn < best)
+                {
+                    best = turn;
+                    next = i;
+                }
+            }
+            return next;
         }
 
         // test if r1 is inside r2
